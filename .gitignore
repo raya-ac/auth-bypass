@@ -1,0 +1,25 @@
+# build outputs
+*.exe
+*.dll
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.idb
+*.ipdb
+*.iobj
+
+# embedded dll header (generated)
+embedded_dll.h
+
+# logs
+*.log
+
+# vs stuff
+.vs/
+*.suo
+*.user
+
+# saved install location
+install_location.txt
