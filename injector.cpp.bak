@@ -8,7 +8,6 @@
 #include <tlhelp32.h>
 #include <windows.h>
 
-
 #pragma comment(lib, "advapi32.lib")
 
 // need this to open processes we dont own

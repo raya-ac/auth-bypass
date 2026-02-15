@@ -297,7 +297,7 @@ void CheckInstallState() {
 
   std::wstring osuExe = g_osuDir + L"\\osu!.exe";
   std::wstring authDll = g_osuDir + L"\\osu!auth.dll";
-  std::wstring authBackup = g_osuDir + L"\\osu!auth.dll.backup";
+  std::wstring authRenamed = g_osuDir + L"\\auth_data.bin"; // New rename target
 
   if (!FileExists(osuExe)) {
     g_statusText = L"osu!.exe not found in this folder";
@@ -307,24 +307,26 @@ void CheckInstallState() {
     return;
   }
 
-  if (!FileExists(authDll)) {
-    g_statusText = L"osu!auth.dll not found";
-    g_statusColor = COL_ERROR;
-    g_actionBtnEnabled = false;
-    InvalidateRect(g_hWnd, nullptr, FALSE);
-    return;
-  }
-
-  g_actionBtnEnabled = true;
-
-  if (FileExists(authBackup)) {
+  // If auth_data.bin exists, we are likely installed (or partially installed)
+  if (FileExists(authRenamed)) {
     g_isInstalled = true;
     g_statusText = L"Bypass is INSTALLED";
     g_statusColor = COL_PINK;
-  } else {
+    g_actionBtnEnabled = true;
+
+    // Check if osu!auth.dll is missing (edge case)
+    if (!FileExists(authDll)) {
+      g_statusText = L"Bypass installed (proxy missing?)";
+    }
+  } else if (FileExists(authDll)) {
     g_isInstalled = false;
     g_statusText = L"Ready to install bypass";
     g_statusColor = COL_SUCCESS;
+    g_actionBtnEnabled = true;
+  } else {
+    g_statusText = L"osu!auth.dll unavailable";
+    g_statusColor = COL_ERROR;
+    g_actionBtnEnabled = false;
   }
 
   InvalidateRect(g_hWnd, nullptr, FALSE);
@@ -332,41 +334,61 @@ void CheckInstallState() {
 
 bool DoInstallUninstall() {
   std::wstring authDll = g_osuDir + L"\\osu!auth.dll";
-  std::wstring authBackup = g_osuDir + L"\\osu!auth.dll.backup";
+  std::wstring authRenamed = g_osuDir + L"\\auth_data.bin";
+  std::wstring authParentBackup = g_osuDir + L"\\..\\original_auth.dll";
 
   if (g_isInstalled) {
+    // UNINSTALL: Restore auth_data.bin -> osu!auth.dll
     if (!DeleteFileW(authDll.c_str())) {
-      MessageBoxW(
-          g_hWnd,
-          L"Failed to delete proxy DLL.\nMake sure osu! is not running!",
-          L"Error", MB_ICONERROR);
-      return false;
+      // It might not exist, proceed
     }
-    if (!MoveFileW(authBackup.c_str(), authDll.c_str())) {
-      MessageBoxW(g_hWnd, L"Failed to restore backup.", L"Error", MB_ICONERROR);
-      return false;
+
+    if (!MoveFileW(authRenamed.c_str(), authDll.c_str())) {
+      // Try failing back to parent backup?
+      if (FileExists(authParentBackup)) {
+        CopyFileW(authParentBackup.c_str(), authDll.c_str(), FALSE);
+      } else {
+        MessageBoxW(g_hWnd,
+                    L"Failed to restore original DLL.\nCheck for auth_data.bin "
+                    L"or original_auth.dll",
+                    L"Error", MB_ICONERROR);
+        return false;
+      }
     }
+
+    // Clean up parent backup? Maybe keep it for safety.
+    // DeleteFileW(authParentBackup.c_str());
+
     MessageBoxW(
         g_hWnd,
         L"\u2713 Bypass uninstalled!\n\nOriginal authentication restored.",
         L"Success", MB_ICONINFORMATION);
   } else {
-    if (!MoveFileW(authDll.c_str(), authBackup.c_str())) {
-      MessageBoxW(
-          g_hWnd,
-          L"Failed to backup original DLL.\nMake sure osu! is not running!",
-          L"Error", MB_ICONERROR);
+    // INSTALL: Rename osu!auth.dll -> auth_data.bin AND copy to parent
+
+    // 1. Rename local
+    if (!MoveFileW(authDll.c_str(), authRenamed.c_str())) {
+      MessageBoxW(g_hWnd,
+                  L"Failed to rename original DLL to auth_data.bin.\nMake sure "
+                  L"osu! is not running!",
+                  L"Error", MB_ICONERROR);
       return false;
     }
+
+    // 2. Create safety backup in parent dir
+    CopyFileW(authRenamed.c_str(), authParentBackup.c_str(), FALSE);
+
+    // 3. Drop Proxy
     if (!WriteEmbeddedDll(authDll)) {
-      MoveFileW(authBackup.c_str(), authDll.c_str());
+      // Restore if write failed
+      MoveFileW(authRenamed.c_str(), authDll.c_str());
       MessageBoxW(g_hWnd, L"Failed to write proxy DLL.", L"Error",
                   MB_ICONERROR);
       return false;
     }
     MessageBoxW(g_hWnd,
-                L"\u2713 Bypass installed!\n\nYou can now run osu! without "
-                L"authentication.",
+                L"\u2713 Bypass installed!\n\nPrivacy Shield Active.\nBackup "
+                L"saved to ../original_auth.dll",
                 L"Success", MB_ICONINFORMATION);
   }
 
